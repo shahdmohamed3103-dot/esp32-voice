@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Voice Control</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1c1c1e; --muted:#6b7280; --accent:#0a84ff; --ok:#1f9d55; --bad:#d93025; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111214; --card:#1c1d20; --text:#f2f2f3; --muted:#9aa0a6; --line:#2c2d31; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:var(--text); padding:14px; max-width:560px; margin-inline:auto; }
+  h1 { font-size:20px; margin:4px 0 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  button, select, input { font:inherit; }
+  button { border:0; border-radius:10px; padding:12px 10px; background:var(--accent); color:#fff; font-weight:600; width:100%; }
+  button:disabled { opacity:.4; }
+  button.off { background:#6b7280; } button.auto { background:var(--ok); } button.danger { background:var(--bad); }
+  .row { display:grid; gap:8px; margin-bottom:8px; } .c3 { grid-template-columns:repeat(3,1fr); } .c2 { grid-template-columns:repeat(2,1fr); }
+  .status { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .dot { width:12px; height:12px; border-radius:50%; background:#9ca3af; } .dot.on { background:var(--ok); } .dot.busy { background:#f59e0b; }
+  .err { background:#fdecea; color:#a1261b; border-radius:10px; padding:10px; margin-bottom:12px; font-size:14px; }
+  select, input[type=text] { width:100%; padding:11px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  .kv { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); } .kv:last-child { border:0; }
+  .muted { color:var(--muted); font-size:13px; }
+  progress { width:100%; height:8px; }
+  #log { font-size:12px; color:var(--muted); max-height:90px; overflow:auto; white-space:pre-wrap; direction:ltr; text-align:left; }
+</style>
+</head>
+<body>
+<h1>🎙️ ESP32 Voice Control</h1>
+
+<div id="err" class="err" hidden></div>
+
+<div class="card">
+  <h2>الاتصال / Connection</h2>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">غير متصل / Not connected</span></div>
+  <div class="row c2">
+    <button id="btnConnect">Scan &amp; Connect</button>
+    <button id="btnDisconnect" class="off" disabled>Disconnect</button>
+  </div>
+  <div id="support" class="muted"></div>
+</div>
+
+<div class="card">
+  <h2>تحكم يدوي / Manual control</h2>
+  <div class="row c3">
+    <button data-cmd="LED_ON" class="ctl" disabled>LED ON</button>
+    <button data-cmd="LED_OFF" class="ctl off" disabled>LED OFF</button>
+    <button data-cmd="LED_AUTO" class="ctl auto" disabled>LED AUTO</button>
+  </div>
+  <div class="row c3">
+    <button data-cmd="BUZZER_ON" class="ctl" disabled>Buzzer ON</button>
+    <button data-cmd="BUZZER_OFF" class="ctl off" disabled>Buzzer OFF</button>
+    <button data-cmd="BUZZER_AUTO" class="ctl auto" disabled>Buzzer AUTO</button>
+  </div>
+  <div class="muted">AUTO = النظام الأصلي (LDR والمسافة) / the original sensor logic.</div>
+</div>
+
+<div class="card">
+  <h2>الصوت / Voice</h2>
+  <div class="row"><select id="lang">
+    <option value="ar-EG">العربية (مصر)</option>
+    <option value="en-US">English</option>
+  </select></div>
+  <div class="row"><button id="btnMic" disabled>🎤 ابدأ الاستماع / Start listening</button></div>
+  <div class="kv"><span>Heard</span><b id="heard">—</b></div>
+  <div class="kv"><span>Command</span><b id="cmdOut">—</b></div>
+  <div class="row" style="margin-top:10px">
+    <input id="typed" type="text" placeholder="اكتبي أو اتكلمي بميكروفون الكيبورد… / type or use keyboard dictation">
+    <button id="btnSendTyped" disabled>Send</button>
+  </div>
+  <div id="micNote" class="muted"></div>
+  <div class="muted">أمثلة: شغل الليد · اقفل البازر · اقرا الحساسات · الليد تلقائي — turn on the LED · buzzer off · read sensors · LED auto</div>
+</div>
+
+<div class="card">
+  <h2>الحساسات / Sensors</h2>
+  <div class="kv"><span>LDR</span><b id="ldr">—</b></div>
+  <progress id="ldrBar" max="4095" value="0"></progress>
+  <div class="kv"><span>Distance</span><b id="dist">—</b></div>
+  <div class="kv"><span>Vibration</span><b id="vib">—</b></div>
+  <div class="row" style="margin-top:10px"><button id="btnRefresh" disabled>Refresh / تحديث</button></div>
+</div>
+
+<div class="card"><h2>Log</h2><div id="log"></div></div>
+
+<script>
+const SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+const CHAR_UUID    = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+const DEVICE_NAME  = "ESP32_Voice";
+const KNOWN = ["LED_ON","LED_OFF","LED_AUTO","BUZZER_ON","BUZZER_OFF","BUZZER_AUTO","READ_SENSORS"];
+
+const $ = id => document.getElementById(id);
+let device = null, chr = null;
+
+// ---------- UI helpers ----------
+function showError(msg) { const e = $("err"); e.textContent = msg || ""; e.hidden = !msg; }
+function log(msg) { const l = $("log"); l.textContent = new Date().toLocaleTimeString() + "  " + msg + "\n" + l.textContent; }
+function setStatus(text, kind) { $("status").textContent = text; $("dot").className = "dot " + (kind || ""); }
+function setConnectedUI(on) {
+  document.querySelectorAll(".ctl").forEach(b => b.disabled = !on);
+  $("btnRefresh").disabled = !on; $("btnSendTyped").disabled = !on; $("btnMic").disabled = !on || !SR;
+  $("btnDisconnect").disabled = !on; $("btnConnect").disabled = on;
+}
+
+// ---------- PARSER-START ----------
+const LED_W  = ["led","light","lamp","ليد","لمبه","نور","ضوء","اضاءه","انارة"];
+const BUZ_W  = ["buzzer","alarm","beeper","بازر","بذر","صفاره","جرس","منبه","انذار"];
+const SEN_W  = ["sensor","sensors","reading","readings","distance","status","حساس","حساسات","قراءه","قراءات","قرايه","مسافه"];
+const ON_W   = ["on","turn on","start","enable","شغل","افتح","اشعل","ولع","فعل"];
+const OFF_W  = ["off","turn off","stop","disable","اطفي","طفي","اقفل","قفل","اغلق","وقف","اسكت","سكت","اوقف"];
+const AUTO_W = ["auto","automatic","تلقائي","اوتوماتيك","اتوماتيك","اوتو"];
+
+function norm(s) {
+  s = s.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "");
+  s = s.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
+  return s.split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+}
+function has(words, tokens, text) {
+  return words.some(raw => {
+    const k = norm(raw);
+    if (k.includes(" ")) return text.includes(k);
+    if (/^[\x00-\x7f]+$/.test(k)) return tokens.includes(k);
+    return tokens.some(t => t.includes(k));
+  });
+}
+// returns an array of command strings, or null if not understood
+function parse(spoken) {
+  const raw = spoken.trim().toUpperCase();
+  if (KNOWN.includes(raw)) return [raw];
+  const text = norm(spoken), tokens = text.split(" ").filter(Boolean);
+  const isLED = has(LED_W, tokens, text), isBuz = has(BUZ_W, tokens, text), isSen = has(SEN_W, tokens, text);
+  const off = has(OFF_W, tokens, text), on = has(ON_W, tokens, text), auto = has(AUTO_W, tokens, text);
+
+  if (auto) {
+    if (isLED && !isBuz) return ["LED_AUTO"];
+    if (isBuz && !isLED) return ["BUZZER_AUTO"];
+    if (!isLED && !isBuz) return ["LED_AUTO", "BUZZER_AUTO"];
+    return null;
+  }
+  if (isSen && !on && !off) return ["READ_SENSORS"];
+  if (isLED && isBuz) return null;
+  if (isBuz) { if (off) return ["BUZZER_OFF"]; if (on) return ["BUZZER_ON"]; return null; }
+  if (isLED) {
+    if (off) return ["LED_OFF"];
+    if (on || tokens.some(t => t.includes("نور"))) return ["LED_ON"];
+    return null;
+  }
+  if (has(["stop","silence","اسكت","وقف"], tokens, text)) return ["BUZZER_OFF"];
+  return null;
+}
+// ---------- PARSER-END ----------
+
+// ---------- BLE ----------
+async function connect() {
+  showError("");
+  if (!navigator.bluetooth) {
+    showError("هذا المتصفح لا يدعم Web Bluetooth. افتحي الصفحة من تطبيق Bluefy على الآيفون. / Open this page in the Bluefy app on iPhone.");
+    return;
+  }
+  try {
+    setStatus("Searching… / جاري البحث", "busy");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: DEVICE_NAME }],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    setStatus("Connecting… / جاري الاتصال", "busy");
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE_UUID);
+    chr = await svc.getCharacteristic(CHAR_UUID);
+    chr.addEventListener("characteristicvaluechanged", onData);
+    await chr.startNotifications();
+    setStatus("Connected / متصل ✅", "on");
+    setConnectedUI(true);
+    log("Connected to " + (device.name || DEVICE_NAME));
+    await send("READ_SENSORS");
+  } catch (e) {
+    setConnectedUI(false);
+    setStatus("غير متصل / Not connected", "");
+    if (e.name === "NotFoundError") showError("لم يتم اختيار جهاز، أو ESP32_Voice غير ظاهر. تأكدي إنه شغال وغير متصل بتطبيق تاني. / No device selected or ESP32_Voice not found.");
+    else if (e.name === "SecurityError") showError("الصفحة لازم تتفتح عبر HTTPS ومن Bluefy. / The page must be opened over HTTPS in Bluefy.");
+    else showError("Connection failed: " + e.message);
+    log("Error: " + e.name + " " + e.message);
+  }
+}
+
+function onDisconnected() {
+  chr = null;
+  setConnectedUI(false);
+  setStatus("Disconnected / تم قطع الاتصال", "");
+  showError("انقطع الاتصال. اضغطي Scan & Connect للاتصال تاني. / Connection lost.");
+  log("Disconnected");
+}
+
+function disconnect() { if (device && device.gatt.connected) device.gatt.disconnect(); }
+
+async function send(cmd) {
+  if (!chr || !device || !device.gatt.connected) { showError("غير متصل بالـ ESP32. / Not connected."); return false; }
+  try {
+    const data = new TextEncoder().encode(cmd);
+    if (chr.writeValueWithResponse) await chr.writeValueWithResponse(data);
+    else await chr.writeValue(data);
+    log("→ " + cmd);
+    return true;
+  } catch (e) { showError("Send failed: " + e.message); return false; }
+}
+
+function onData(ev) {
+  const msg = new TextDecoder().decode(ev.target.value).trim();
+  if (msg.startsWith("D:")) {
+    for (const part of msg.split(",")) {
+      const [k, v] = part.split(":");
+      if (k === "D") { const d = parseFloat(v); $("dist").textContent = d < 0 ? "Out of range" : d.toFixed(1) + " cm"; }
+      if (k === "L") { $("ldr").textContent = v + " / 4095"; $("ldrBar").value = parseInt(v, 10) || 0; }
+      if (k === "V") $("vib").textContent = v === "1" ? "⚠️ Vibration detected" : "No vibration";
+    }
+  } else {
+    log("← " + msg);
+    if (msg.startsWith("ERR")) showError("ESP32: " + msg);
+  }
+}
+
+// ---------- Voice / typed commands ----------
+async function runText(text) {
+  $("heard").textContent = text || "—";
+  const cmds = parse(text);
+  if (!cmds) { $("cmdOut").textContent = "لم أفهم الأمر / Not understood"; return; }
+  $("cmdOut").textContent = cmds.join(" + ");
+  for (const c of cmds) await send(c);
+}
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function setListening(on) {
+  listening = on;
+  $("btnMic").textContent = on ? "⏹ إيقاف / Stop" : "🎤 ابدأ الاستماع / Start listening";
+  $("btnMic").classList.toggle("danger", on);
+}
+function toggleMic() {
+  showError("");
+  if (listening && rec) { rec.stop(); return; }
+  rec = new SR();
+  rec.lang = $("lang").value;
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.onresult = e => {
+    let t = ""; for (const r of e.results) t += r[0].transcript;
+    $("heard").textContent = t;
+    if (e.results[e.results.length - 1].isFinal) runText(t);
+  };
+  rec.onerror = e => showError("Speech error: " + e.error + " — جرّبي ميكروفون الكيبورد في خانة الكتابة. / Try keyboard dictation in the text box.");
+  rec.onend = () => setListening(false);
+  try { rec.start(); setListening(true); } catch (e) { showError("Could not start speech: " + e.message); }
+}
+
+// ---------- Wire up ----------
+$("btnConnect").onclick = connect;
+$("btnDisconnect").onclick = disconnect;
+$("btnRefresh").onclick = () => send("READ_SENSORS");
+document.querySelectorAll(".ctl").forEach(b => b.onclick = () => send(b.dataset.cmd));
+$("btnMic").onclick = toggleMic;
+$("btnSendTyped").onclick = () => { const t = $("typed").value; if (t.trim()) { runText(t); $("typed").value = ""; } };
+$("typed").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSendTyped").click(); });
+
+$("support").textContent = navigator.bluetooth ? "" : "⚠️ Web Bluetooth غير متاح في هذا المتصفح — افتحي الصفحة من Bluefy.";
+$("micNote").textContent = SR ? "" : "التعرف على الصوت غير متاح هنا — استخدمي ميكروفون الكيبورد (🎤) في خانة الكتابة بالعربي أو الإنجليزي.";
+if (!SR) $("btnMic").disabled = true;
+setConnectedUI(false);
+</script>
+</body>
+</html>
