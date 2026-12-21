@@ -43,9 +43,16 @@
   </div>
   <div id="support" class="muted"></div>
 </div>
-
+<div class="row c2">
+  <input id="pw" type="password" inputmode="numeric" placeholder="Password">
+  <button id="btnLogin">Login</button>
+</div>
 <div class="card">
   <h2>تحكم يدوي / Manual control</h2>
+  <div class="row c2">
+  <button data-cmd="LOCK" class="ctl off" disabled>LOCK</button>
+  <button data-cmd="UNLOCK" class="ctl" disabled>UNLOCK</button>
+</div>
   <div class="row c3">
     <button data-cmd="LED_ON" class="ctl" disabled>LED ON</button>
     <button data-cmd="LED_OFF" class="ctl off" disabled>LED OFF</button>
@@ -204,7 +211,7 @@ async function send(cmd) {
     const data = new TextEncoder().encode(cmd);
     if (chr.writeValueWithResponse) await chr.writeValueWithResponse(data);
     else await chr.writeValue(data);
-    log("→ " + cmd);
+  log("→ " + (cmd.startsWith("PASS:") ? "PASS:****" : cmd));
     return true;
   } catch (e) { showError("Send failed: " + e.message); return false; }
 }
@@ -260,6 +267,7 @@ function toggleMic() {
 // ---------- Wire up ----------
 $("btnConnect").onclick = connect;
 $("btnDisconnect").onclick = disconnect;
+  $("btnLogin").onclick = () => { showError(""); send("PASS:" + $("pw").value); };
 $("btnRefresh").onclick = () => send("READ_SENSORS");
 document.querySelectorAll(".ctl").forEach(b => b.onclick = () => send(b.dataset.cmd));
 $("btnMic").onclick = toggleMic;
