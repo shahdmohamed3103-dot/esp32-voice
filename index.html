@@ -14,18 +14,25 @@
   h1 { font-size:20px; margin:4px 0 12px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
   .card h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; }
-  button, select, input { font:inherit; }
+  button, input { font:inherit; }
   button { border:0; border-radius:10px; padding:12px 10px; background:var(--accent); color:#fff; font-weight:600; width:100%; }
   button:disabled { opacity:.4; }
-  button.off { background:#6b7280; } button.auto { background:var(--ok); } button.danger { background:var(--bad); }
+  button.off { background:#6b7280; } button.auto { background:var(--ok); }
   .row { display:grid; gap:8px; margin-bottom:8px; } .c3 { grid-template-columns:repeat(3,1fr); } .c2 { grid-template-columns:repeat(2,1fr); }
   .status { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
   .dot { width:12px; height:12px; border-radius:50%; background:#9ca3af; } .dot.on { background:var(--ok); } .dot.busy { background:#f59e0b; }
   .err { background:#fdecea; color:#a1261b; border-radius:10px; padding:10px; margin-bottom:12px; font-size:14px; }
-  select, input[type=text] { width:100%; padding:11px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
-  .kv { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); } .kv:last-child { border:0; }
+  input[type=text] { width:100%; padding:14px; font-size:18px; border-radius:12px; border:2px solid var(--accent); background:var(--bg); color:var(--text); }
+  .kv { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); } .kv:last-child { border:0; }
   .muted { color:var(--muted); font-size:13px; }
+  .chips { display:flex; gap:8px; margin:6px 0 8px; flex-wrap:wrap; }
+  .chip { background:var(--bg); border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:13px; }
+  .warn { color:var(--bad); }
   progress { width:100%; height:8px; }
+  .bar { height:4px; background:var(--line); border-radius:2px; margin:8px 0; overflow:hidden; }
+  .bar span { display:block; height:100%; width:0; background:var(--accent); }
+  .bar span.run { animation: fill 2s linear forwards; }
+  @keyframes fill { from { width:0; } to { width:100%; } }
   #log { font-size:12px; color:var(--muted); max-height:90px; overflow:auto; white-space:pre-wrap; direction:ltr; text-align:left; }
 </style>
 </head>
@@ -43,16 +50,36 @@
   </div>
   <div id="support" class="muted"></div>
 </div>
-<div class="row c2">
-  <input id="pw" type="password" inputmode="numeric" placeholder="Password">
-  <button id="btnLogin">Login</button>
+
+<div class="card">
+  <h2>الباسورد / Password</h2>
+  <div class="row c2">
+    <input id="pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Password" disabled>
+    <button id="btnLogin" disabled>Login</button>
+  </div>
 </div>
+
+<div class="card">
+  <h2>الصوت / Voice</h2>
+  <div class="muted">١) اضغطي الخانة ٢) اضغطي 🎤 في كيبورد الآيفون وقولي الأمر ٣) اسكتي ثانيتين وهيتبعت لوحده.<br>اللغة بتتحدد من الكيبورد (🌐): عربي أو إنجليزي، والصفحة بتفهم الاتنين.</div>
+  <div class="row" style="margin-top:10px">
+    <input id="typed" type="text" autocomplete="off" autocorrect="off" placeholder="🎤 …">
+  </div>
+  <div class="bar"><span id="countdownFill"></span></div>
+  <label class="muted"><input type="checkbox" id="autoSend" checked> إرسال تلقائي بعد ثانيتين من السكوت / auto-send after 2 s of silence</label>
+  <div class="kv"><span>Heard</span><b id="heard">—</b></div>
+  <div class="kv"><span>Command</span><b id="cmdOut">—</b></div>
+  <div class="kv"><span>ESP32</span><b id="result">—</b></div>
+  <div class="muted">أمثلة: شغل الليد · اقفل البازر · اقرا الحساسات · الليد تلقائي — turn on the LED · buzzer off · read sensors · LED auto</div>
+</div>
+
 <div class="card">
   <h2>تحكم يدوي / Manual control</h2>
+  <div class="chips"><span class="chip">LED: <b id="chipLED">—</b></span><span class="chip">Buzzer: <b id="chipBUZZER">—</b></span></div>
   <div class="row c2">
-  <button data-cmd="LOCK" class="ctl off" disabled>LOCK</button>
-  <button data-cmd="UNLOCK" class="ctl" disabled>UNLOCK</button>
-</div>
+    <button data-cmd="LOCK" class="ctl off" disabled>LOCK</button>
+    <button data-cmd="UNLOCK" class="ctl" disabled>UNLOCK</button>
+  </div>
   <div class="row c3">
     <button data-cmd="LED_ON" class="ctl" disabled>LED ON</button>
     <button data-cmd="LED_OFF" class="ctl off" disabled>LED OFF</button>
@@ -64,23 +91,6 @@
     <button data-cmd="BUZZER_AUTO" class="ctl auto" disabled>Buzzer AUTO</button>
   </div>
   <div class="muted">AUTO = النظام الأصلي (LDR والمسافة) / the original sensor logic.</div>
-</div>
-
-<div class="card">
-  <h2>الصوت / Voice</h2>
-  <div class="row"><select id="lang">
-    <option value="ar-EG">العربية (مصر)</option>
-    <option value="en-US">English</option>
-  </select></div>
-  <div class="row"><button id="btnMic" disabled>🎤 ابدأ الاستماع / Start listening</button></div>
-  <div class="kv"><span>Heard</span><b id="heard">—</b></div>
-  <div class="kv"><span>Command</span><b id="cmdOut">—</b></div>
-  <div class="row" style="margin-top:10px">
-    <input id="typed" type="text" placeholder="اكتبي أو اتكلمي بميكروفون الكيبورد… / type or use keyboard dictation">
-    <button id="btnSendTyped" disabled>Send</button>
-  </div>
-  <div id="micNote" class="muted"></div>
-  <div class="muted">أمثلة: شغل الليد · اقفل البازر · اقرا الحساسات · الليد تلقائي — turn on the LED · buzzer off · read sensors · LED auto</div>
 </div>
 
 <div class="card">
@@ -99,9 +109,13 @@ const SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
 const CHAR_UUID    = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 const DEVICE_NAME  = "ESP32_Voice";
 const KNOWN = ["LED_ON","LED_OFF","LED_AUTO","BUZZER_ON","BUZZER_OFF","BUZZER_AUTO","READ_SENSORS"];
+const SEND_DELAY_MS = 2000;      // wait this long after the last word, then send
+const DARK_THRESHOLD = 2000;     // same as ldrThreshold in the ESP32 code
+const NEAR_CM = 20;              // same as distanceLimit in the ESP32 code
 
 const $ = id => document.getElementById(id);
 let device = null, chr = null;
+let lastHeard = "", lastData = null, speakNext = false;
 
 // ---------- UI helpers ----------
 function showError(msg) { const e = $("err"); e.textContent = msg || ""; e.hidden = !msg; }
@@ -109,8 +123,9 @@ function log(msg) { const l = $("log"); l.textContent = new Date().toLocaleTimeS
 function setStatus(text, kind) { $("status").textContent = text; $("dot").className = "dot " + (kind || ""); }
 function setConnectedUI(on) {
   document.querySelectorAll(".ctl").forEach(b => b.disabled = !on);
-  $("btnRefresh").disabled = !on; $("btnSendTyped").disabled = !on; $("btnMic").disabled = !on || !SR;
+  $("btnRefresh").disabled = !on;
   $("btnDisconnect").disabled = !on; $("btnConnect").disabled = on;
+  $("pw").disabled = !on; $("btnLogin").disabled = !on;
 }
 
 // ---------- PARSER-START ----------
@@ -211,72 +226,103 @@ async function send(cmd) {
     const data = new TextEncoder().encode(cmd);
     if (chr.writeValueWithResponse) await chr.writeValueWithResponse(data);
     else await chr.writeValue(data);
-  log("→ " + (cmd.startsWith("PASS:") ? "PASS:****" : cmd));
+    log("→ " + (cmd.startsWith("PASS:") ? "PASS:****" : cmd));
     return true;
   } catch (e) { showError("Send failed: " + e.message); return false; }
 }
 
+// ---------- Incoming data from the ESP32 ----------
+const modes = { LED: "—", BUZZER: "—" };
+function renderChips() { $("chipLED").textContent = modes.LED; $("chipBUZZER").textContent = modes.BUZZER; }
+
 function onData(ev) {
   const msg = new TextDecoder().decode(ev.target.value).trim();
   if (msg.startsWith("D:")) {
-    for (const part of msg.split(",")) {
-      const [k, v] = part.split(":");
-      if (k === "D") { const d = parseFloat(v); $("dist").textContent = d < 0 ? "Out of range" : d.toFixed(1) + " cm"; }
-      if (k === "L") { $("ldr").textContent = v + " / 4095"; $("ldrBar").value = parseInt(v, 10) || 0; }
-      if (k === "V") $("vib").textContent = v === "1" ? "⚠️ Vibration detected" : "No vibration";
-    }
-  } else {
-    log("← " + msg);
-    if (msg.startsWith("ERR")) showError("ESP32: " + msg);
+    const data = {};
+    for (const part of msg.split(",")) { const [k, v] = part.split(":"); data[k] = parseFloat(v); }
+    lastData = data;
+    showSensors(data);
+    if (speakNext) { speakNext = false; speakReadings(); }
+    return;
   }
+  log("← " + msg);
+  const m = /^OK:(LED|BUZZER)_(ON|OFF|AUTO)$/.exec(msg);
+  if (m) { modes[m[1]] = m[2]; renderChips(); }
+  if (msg.startsWith("OK:")) { $("result").textContent = "✅ " + msg.slice(3); showError(""); }
+  if (msg.startsWith("ERR")) { $("result").textContent = "❌ " + msg; showError("ESP32: " + msg); }
 }
 
-// ---------- Voice / typed commands ----------
+function showSensors(d) {
+  const dark = d.L > DARK_THRESHOLD;
+  $("ldr").textContent = d.L + " / 4095  " + (dark ? "🌙 dark" : "☀️ bright");
+  $("ldrBar").value = d.L || 0;
+  const near = d.D >= 0 && d.D <= NEAR_CM;
+  $("dist").textContent = d.D < 0 ? "Out of range" : d.D.toFixed(1) + " cm" + (near ? "  ⚠️ near" : "");
+  $("dist").classList.toggle("warn", near);
+  $("vib").textContent = d.V === 1 ? "⚠️ Vibration detected" : "No vibration";
+  $("vib").classList.toggle("warn", d.V === 1);
+}
+
+// ---------- Read sensors aloud ----------
+function speakReadings() {
+  if (!("speechSynthesis" in window)) { showError("القراءة الصوتية غير متاحة في هذا المتصفح. / Speech output not available here."); return; }
+  if (!lastData) return;
+  const d = lastData, dark = d.L > DARK_THRESHOLD, arabic = /[\u0600-\u06FF]/.test(lastHeard);
+  const text = arabic
+    ? (d.D < 0 ? "مفيش حاجة قدام الحساس. " : "المسافة " + Math.round(d.D) + " سنتيمتر. ") +
+      "مستوى الإضاءة " + d.L + (dark ? "، الجو ضلمة. " : "، الجو منور. ") +
+      (d.V === 1 ? "فيه اهتزاز." : "مفيش اهتزاز.")
+    : (d.D < 0 ? "No object in range. " : "Distance " + Math.round(d.D) + " centimeters. ") +
+      "Light level " + d.L + (dark ? ", it is dark. " : ", it is bright. ") +
+      (d.V === 1 ? "Vibration detected." : "No vibration.");
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = arabic ? "ar-SA" : "en-US";
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+// iOS only allows speech output after a tap, so "unlock" it silently on the first touch.
+document.addEventListener("pointerdown", () => {
+  if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+}, { once: true });
+
+// ---------- Typed / dictated commands ----------
 async function runText(text) {
+  lastHeard = text;
   $("heard").textContent = text || "—";
   const cmds = parse(text);
-  if (!cmds) { $("cmdOut").textContent = "لم أفهم الأمر / Not understood"; return; }
+  if (!cmds) { $("cmdOut").textContent = "لم أفهم الأمر / Not understood"; $("result").textContent = "—"; return; }
   $("cmdOut").textContent = cmds.join(" + ");
+  if (cmds.includes("READ_SENSORS")) speakNext = true;
   for (const c of cmds) await send(c);
 }
 
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false;
-function setListening(on) {
-  listening = on;
-  $("btnMic").textContent = on ? "⏹ إيقاف / Stop" : "🎤 ابدأ الاستماع / Start listening";
-  $("btnMic").classList.toggle("danger", on);
+let typedTimer = null;
+function restartCountdown() { const f = $("countdownFill"); f.classList.remove("run"); void f.offsetWidth; f.classList.add("run"); }
+function stopCountdown() { $("countdownFill").classList.remove("run"); }
+function sendTyped() {
+  clearTimeout(typedTimer); stopCountdown();
+  const t = $("typed").value.trim();
+  if (!t) return;
+  $("typed").value = "";
+  runText(t);
 }
-function toggleMic() {
-  showError("");
-  if (listening && rec) { rec.stop(); return; }
-  rec = new SR();
-  rec.lang = $("lang").value;
-  rec.interimResults = true;
-  rec.continuous = false;
-  rec.onresult = e => {
-    let t = ""; for (const r of e.results) t += r[0].transcript;
-    $("heard").textContent = t;
-    if (e.results[e.results.length - 1].isFinal) runText(t);
-  };
-  rec.onerror = e => showError("Speech error: " + e.error + " — جرّبي ميكروفون الكيبورد في خانة الكتابة. / Try keyboard dictation in the text box.");
-  rec.onend = () => setListening(false);
-  try { rec.start(); setListening(true); } catch (e) { showError("Could not start speech: " + e.message); }
-}
+$("typed").addEventListener("input", () => {
+  clearTimeout(typedTimer); stopCountdown();
+  if (!$("autoSend").checked || !$("typed").value.trim()) return;
+  restartCountdown();
+  typedTimer = setTimeout(sendTyped, SEND_DELAY_MS);
+});
+$("typed").addEventListener("keydown", e => { if (e.key === "Enter") sendTyped(); });
 
 // ---------- Wire up ----------
 $("btnConnect").onclick = connect;
 $("btnDisconnect").onclick = disconnect;
-  $("btnLogin").onclick = () => { showError(""); send("PASS:" + $("pw").value); };
 $("btnRefresh").onclick = () => send("READ_SENSORS");
+$("btnLogin").onclick = () => { showError(""); send("PASS:" + $("pw").value); $("pw").value = ""; };
 document.querySelectorAll(".ctl").forEach(b => b.onclick = () => send(b.dataset.cmd));
-$("btnMic").onclick = toggleMic;
-$("btnSendTyped").onclick = () => { const t = $("typed").value; if (t.trim()) { runText(t); $("typed").value = ""; } };
-$("typed").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSendTyped").click(); });
 
 $("support").textContent = navigator.bluetooth ? "" : "⚠️ Web Bluetooth غير متاح في هذا المتصفح — افتحي الصفحة من Bluefy.";
-$("micNote").textContent = SR ? "" : "التعرف على الصوت غير متاح هنا — استخدمي ميكروفون الكيبورد (🎤) في خانة الكتابة بالعربي أو الإنجليزي.";
-if (!SR) $("btnMic").disabled = true;
+renderChips();
 setConnectedUI(false);
 </script>
 </body>
